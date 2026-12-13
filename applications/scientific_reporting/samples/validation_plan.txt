@@ -1,0 +1,10 @@
+METHOD VALIDATION PLAN (sample data, not a real study)
+
+Method name: LC-MS/MS quantification of Compound X
+Analyte: Compound X
+Matrix: Human plasma (K2EDTA)
+LLOQ: 1.0 ng/mL
+ULOQ: 1000 ng/mL
+Acceptance criteria: Accuracy within 15% of nominal (20% at LLOQ); precision CV 15% or less (20% at LLOQ)
+
+Validation runs will assess accuracy, precision, selectivity and stability.

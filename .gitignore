@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Runtime data (local artifact store, LLM cache)
+.artifacts/
+.cache/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Env and editor
+.env
+.DS_Store
+.idea/
+.vscode/
+*.tsbuildinfo

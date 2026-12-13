@@ -1,0 +1,81 @@
+# Promotion path: dev -> qa -> prod. Each target is a GitHub Environment holding its own
+# variables and secrets; protect qa/prod with required reviewers so promotion is an approval.
+#
+# Per-environment configuration:
+#   vars.AWS_REGION            e.g. eu-west-1
+#   vars.ECR_REPOSITORY        ECR repo for the engine image
+#   vars.AGENT_RUNTIME_ID      existing AgentCore Runtime id
+#   vars.AGENT_RUNTIME_ROLE_ARN execution role the runtime assumes
+#   secrets.AWS_DEPLOY_ROLE_ARN role GitHub assumes via OIDC (no long-lived keys)
+
+name: Deploy engine to AgentCore
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, qa, prod]
+        default: dev
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}
+    concurrency: deploy-${{ inputs.environment || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      # AgentCore Runtime runs linux/arm64 containers.
+      - name: Build and push engine image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: agentcore
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+          cache-from: type=gha,scope=agentcore-arm64
+          cache-to: type=gha,mode=max,scope=agentcore-arm64
+
+      - name: Update AgentCore Runtime
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+        run: |
+          aws bedrock-agentcore-control update-agent-runtime \
+            --agent-runtime-id "${{ vars.AGENT_RUNTIME_ID }}" \
+            --agent-runtime-artifact "containerConfiguration={containerUri=$IMAGE}" \
+            --role-arn "${{ vars.AGENT_RUNTIME_ROLE_ARN }}" \
+            --network-configuration "networkMode=${{ vars.AGENT_NETWORK_MODE || 'PUBLIC' }}"
+
+      - name: Wait until the runtime is ready
+        run: |
+          for i in $(seq 1 60); do
+            STATUS=$(aws bedrock-agentcore-control get-agent-runtime \
+              --agent-runtime-id "${{ vars.AGENT_RUNTIME_ID }}" --query status --output text)
+            echo "status: $STATUS"
+            case "$STATUS" in
+              READY) exit 0 ;;
+              *FAILED*) exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "timed out waiting for READY"; exit 1

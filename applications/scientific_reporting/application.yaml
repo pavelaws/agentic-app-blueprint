@@ -1,0 +1,95 @@
+# Reference use case: Method Validation Report generation (the DocGenie pattern).
+# A new use case = copy this folder, change inputs / fields / prompts / template. No code.
+
+application:
+  id: scientific-reporting
+  name: Method Validation Report
+  version: 1.0.0
+  # Shown to users on the upload screen.
+  description: >
+    Add the validation plan and lab results, and optionally your Word template.
+    You check anything the system is unsure about before the report is built.
+
+inputs:
+  - id: plan
+    label: Validation plan
+    formats: [pdf, txt, md]
+    required: true
+  - id: lab_results
+    label: Lab results
+    formats: [xlsx, csv]
+    required: true
+  - id: template
+    label: Report template
+    formats: [docx]
+    required: false
+    role: template
+
+extraction:
+  prompt: extract.md
+  fields:
+    - { id: method_name, description: Method name }
+    - { id: analyte, description: Analyte measured }
+    - { id: matrix, description: Biological matrix }
+    - { id: lloq, description: Lower limit of quantification }
+    - { id: uloq, description: Upper limit of quantification }
+    - { id: acceptance_criteria, description: Accuracy and precision acceptance criteria }
+
+workflow:
+  nodes:
+    - ingest
+    - extract
+    - discover_template
+    - semantic_mapping
+    - validate
+    - human_review
+    - generate
+    - persist
+
+models:
+  primary: reasoning
+  lightweight: extraction
+  routing:
+    extract: lightweight
+    semantic_mapping: primary
+
+agent:
+  strategy: react
+  prompt: map.md
+  max_iterations: 40
+  confidence_threshold: 0.80
+
+execution:
+  parallel_workers: 4
+  checkpointing: true
+  streaming: true
+
+cache:
+  enabled: true
+  ttl_days: 14
+  max_size_mb: 256
+
+validation:
+  schema_validation: true
+  human_approval: on_low_confidence
+
+output:
+  format: docx
+  generation: deterministic
+  filename: method_validation_report.docx
+  # Used only when no template is uploaded.
+  fields:
+    - method_name
+    - analyte
+    - matrix
+    - lloq
+    - uloq
+    - acceptance_criteria
+    - run_date
+    - mean_recovery
+    - cv_percent
+
+governance:
+  authentication: required
+  audit_trail: true
+  data_classification: internal
